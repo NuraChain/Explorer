@@ -28,11 +28,11 @@
         "format:check": "oxfmt --check"
     },
     "dependencies": {
-        "typeorm": "^1.1.2"
+        "typeorm": "^1.1.4"
     },
     "devDependencies": {
         "@azerothjs/cli": "2.1.0",
-        "oxfmt": "^0.74.0",
-        "oxlint": "^1.89.0"
+        "oxfmt": "^0.81.0",
+        "oxlint": "^1.96.0"
     }
 }
