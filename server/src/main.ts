@@ -198,6 +198,10 @@ const handler = pipeline(
 
 const served = await serve(handler, {
     port: config.port,
+    // An idle connection has to be the PROXY's to close. Traefik keeps its own for ninety seconds,
+    // and where this server hangs up first a request can already be on the wire: a GET is sent
+    // again, a POST comes back to the reader as a 502.
+    timeouts: { keepAliveMs: 95_000 },
     // Vite's own middleware, ahead of the kernel: it sees only its own urls and the files under
     // the application root. Undefined in production, where there is no session.
     before: session?.before,
