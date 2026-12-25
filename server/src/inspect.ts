@@ -2,6 +2,7 @@ import { BadRequestError } from '@azerothjs/http';
 
 import type { ChainGateway } from './chain/client.ts';
 import { analyze, describeCall, describeEvents, describeFunctions, detectStandards } from './chain/contract.ts';
+import { deadline, PAGE_PATIENCE_MS } from './chain/deadline.ts';
 import { normalize, type TransactionRow } from './chain/rows.ts';
 import { FUNCTION_BY_SELECTOR, READABLE_CALLS, selectorOf, type KnownFunction } from './chain/signatures.ts';
 import type { IndexStore } from './chain/store.ts';
@@ -34,9 +35,6 @@ const PROXIABLE_SLOT = '0xc5f16f0fcc639fa48a6947836d9850f504798523bf8c9a3a87d587
 
 /** How many getters may be called for one page. A contract cannot make this unbounded. */
 const MAX_READS = 24;
-
-/** How long the transaction page waits on the node for calldata before rendering without it. */
-const CALLDATA_TIMEOUT_MS = 3_000;
 
 /** The low 20 bytes of a storage word, or null when the slot is empty. */
 function addressInWord(word: string): string | null
@@ -305,22 +303,12 @@ export async function readTransactionCall(chain: ChainGateway, row: TransactionR
     {
         return null;
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((resolve) =>
-    {
-        timer = setTimeout(() => resolve(null), CALLDATA_TIMEOUT_MS);
-    });
     try
     {
-        const input = await Promise.race([chain.input(row.hash), late]);
-        return input === null ? null : describeCall(input);
+        return describeCall(await deadline(chain.input(row.hash), PAGE_PATIENCE_MS));
     }
     catch
     {
         return null;
-    }
-    finally
-    {
-        clearTimeout(timer);
     }
 }

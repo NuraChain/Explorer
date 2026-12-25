@@ -131,6 +131,7 @@ export const fa: Dictionary = {
     'address.kind.token': 'توکن',
     'address.activity': 'فعالیت',
     'address.balance': 'موجودی',
+    'address.balance.unknown': 'نامشخص',
     'address.received': 'دریافتی',
     'address.sent': 'ارسالی',
     'address.fees': 'کارمزد پرداختی',

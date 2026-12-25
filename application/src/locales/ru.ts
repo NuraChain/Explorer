@@ -127,6 +127,7 @@ export const ru: Dictionary = {
     'address.kind.token': 'Токен',
     'address.activity': 'Активность',
     'address.balance': 'Баланс',
+    'address.balance.unknown': 'неизвестен',
     'address.received': 'Получено',
     'address.sent': 'Отправлено',
     'address.fees': 'Уплачено комиссий',

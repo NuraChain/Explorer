@@ -127,6 +127,7 @@ export const tr: Dictionary = {
     'address.kind.token': 'Token',
     'address.activity': 'Etkinlik',
     'address.balance': 'Bakiye',
+    'address.balance.unknown': 'bilinmiyor',
     'address.received': 'Alınan',
     'address.sent': 'Gönderilen',
     'address.fees': 'Ödenen ücretler',

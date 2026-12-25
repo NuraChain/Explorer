@@ -127,6 +127,7 @@ export const hi: Dictionary = {
     'address.kind.token': 'टोकन',
     'address.activity': 'गतिविधि',
     'address.balance': 'बैलेंस',
+    'address.balance.unknown': 'अज्ञात',
     'address.received': 'प्राप्त',
     'address.sent': 'भेजा गया',
     'address.fees': 'चुकाया गया शुल्क',

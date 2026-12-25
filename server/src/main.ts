@@ -13,6 +13,7 @@ import { CachedChain, loadCacheOptions } from './chain/cache.ts';
 import { ChainReader, loadChainEnv } from './chain/client.ts';
 import { loadCosmosEnv } from './chain/cosmos.ts';
 import { connectionOf, loadDatabaseEnv } from './chain/data-source.ts';
+import { bounded, READ_PATIENCE_MS } from './chain/deadline.ts';
 import { IndexStore } from './chain/store.ts';
 import { startIndexer } from './chain/indexer.ts';
 import { loadPriceEnv, SwapPriceFeed } from './price.ts';
@@ -101,8 +102,9 @@ const indexer = startIndexer(store, chain, log);
 // The API reads the node THROUGH a cache; the indexer above keeps the raw reader. Same node, two
 // appetites: the sync path reads each height once and must see a reorg the moment it happens,
 // while the API is asked for the same head, the same bytecode and the same balances by every
-// visitor at once. See chain/cache.ts for what is held and for how long.
-const reads = new CachedChain(chain, cacheOptions);
+// visitor at once. See chain/cache.ts for what is held and for how long. They differ in patience
+// too: a reader is not kept for as long as a backfill is. See chain/deadline.ts.
+const reads = new CachedChain(bounded(chain, READ_PATIENCE_MS), cacheOptions);
 
 // The only read in this process that is not the chain. It is held behind its own TTL, so the
 // exchange sees one request every half minute however many people are on the home page, and a

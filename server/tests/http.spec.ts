@@ -307,7 +307,7 @@ describe('degrading when the node is down', () =>
         expect(body.chainHead).toBe(2);
     });
 
-    it('serves an address with a zero balance when the node refuses', async () =>
+    it('says a balance is not known when the node refuses, rather than calling it zero', async () =>
     {
         const api = await client(CHAIN, {}, (chain) => ({ ...chain, balance: async () =>
         {
@@ -315,10 +315,51 @@ describe('degrading when the node is down', () =>
         } }));
         const response = await api.get(`/api/address/${ ALICE }`);
         expect(response.status).toBe(200);
-        const body = (await response.json()) as { balance: string; txCount: number };
-        expect(body.balance).toBe('0');
+        const body = (await response.json()) as { balance: string | null; txCount: number };
+        // "0" is a claim about somebody's money, and nobody was there to make it.
+        expect(body.balance).toBeNull();
         // The INDEXED half is still correct - that is the point of the fallback.
         expect(body.txCount).toBe(4);
+    });
+
+    it('serves the index while the node takes connections and answers nothing', async () =>
+    {
+        const silence = <T>(): Promise<T> => new Promise<T>(() => undefined);
+        const api = await client(CHAIN, {}, (chain) => ({ ...chain, head: silence, balance: silence, isContract: silence }));
+
+        const started = performance.now();
+        const [stats, account] = await Promise.all([api.get('/api/stats'), api.get(`/api/address/${ ALICE }`)]);
+        expect(performance.now() - started).toBeLessThan(4_000);
+
+        expect(stats.status).toBe(200);
+        expect(((await stats.json()) as { chainHead: number }).chainHead).toBe(2);
+        expect(account.status).toBe(200);
+        expect((await account.json()) as { balance: string | null; txCount: number }).toMatchObject({ balance: null, txCount: 4 });
+    }, 10_000);
+
+    it('has no ranking to give while a balance cannot be read, and does not ask again for every reader', async () =>
+    {
+        let asked = 0;
+        let up = false;
+        const api = await client(CHAIN, {}, (chain) => ({ ...chain, balance: async (address) =>
+        {
+            asked++;
+            // One address of the several is enough: a ranking with a hole in it is a wrong ranking.
+            if (!up && address === ALICE)
+            {
+                throw new Error('ECONNRESET');
+            }
+            return 5n;
+        } }));
+
+        const first = await api.get('/api/accounts/top');
+        expect(first.status).toBe(503);
+        const once = asked;
+
+        // The node is back, but the failure is held as long as a ranking would have been.
+        up = true;
+        expect((await api.get('/api/accounts/top')).status).toBe(503);
+        expect(asked).toBe(once);
     });
 
     it('describes a contract even when the node cannot return its code', async () =>

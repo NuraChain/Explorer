@@ -164,8 +164,8 @@ export type TransferPage = Infer<typeof transferPage>;
 
 export const account = object({
     address: string(),
-    /** Live from the node, not the index - a balance must never be stale. */
-    balance: string(),
+    /** Live from the node, not the index - a balance must never be stale. Null when the node did not answer. */
+    balance: string().nullable(),
     isContract: boolean(),
     txCount: number({ int: true, min: 0 }),
     transferCount: number({ int: true, min: 0 }),

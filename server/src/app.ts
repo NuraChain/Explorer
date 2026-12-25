@@ -1,4 +1,4 @@
-import { App, json, text, NotFoundError, type RequestObserver } from '@azerothjs/http';
+import { App, HttpError, json, text, NotFoundError, type RequestObserver } from '@azerothjs/http';
 import { feature, manifestOf, register } from '@azerothjs/http/api';
 import { mountPages, type KitOptions } from '@azerothjs/kit';
 import type { LocaleConfig } from 'azerothjs';
@@ -19,6 +19,7 @@ import {
     type CosmosProposal,
     type CosmosStatus
 } from './chain/cosmos.ts';
+import { deadline, PAGE_PATIENCE_MS } from './chain/deadline.ts';
 import { GOV_PRECOMPILE, precompileEnabled } from './chain/gov.ts';
 import { DAY_SECONDS, normalize, silentDay, type DailyStats, type TransferRow } from './chain/rows.ts';
 import { selectorOf } from './chain/signatures.ts';
@@ -336,17 +337,27 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
     // a rebuild runs joins it instead of starting a storm of its own, a rebuild that failed is never
     // held, and the hold counts from when the rebuild FINISHED - a balance per address can take
     // longer than the hold itself, and a list counted from the miss would arrive already expired.
-    const rankedAccounts = new TtlCache<TopAccount[]>(1);
+    //
+    // Null is a ranking the node would not give, and it is held like any other: asking again for
+    // every reader would be the same storm, aimed at a node that is already failing.
+    const rankedAccounts = new TtlCache<TopAccount[] | null>(1);
     const RANKED_TTL_MS = 10_000;
 
-    /** Every address the index has seen that holds a balance, richest first. */
-    const rankAccounts = async (): Promise<TopAccount[]> =>
+    /**
+     * Every address the index has seen that holds a balance, richest first - or null when a balance
+     * could not be read, because leaving that address out would move everyone below it up a place.
+     */
+    const rankAccounts = async (): Promise<TopAccount[] | null> =>
     {
         const addresses = await store.distinctAddresses();
         const rows = await Promise.all(addresses.map(async (address) => ({
             address,
-            balance: await chain.balance(address).then((value) => value.toString()).catch(() => '0')
-        })));
+            balance: (await chain.balance(address)).toString()
+        }))).catch(() => null);
+        if (rows === null)
+        {
+            return null;
+        }
         rows.sort((left, right) =>
         {
             const a = BigInt(left.balance);
@@ -496,7 +507,7 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
                 const indexed = await store.stats();
                 // The node's head, not the index's: a reader must be able to see that a
                 // backfill is still running rather than believe the chain stopped.
-                const chainHead = await chain.head().catch(() => indexed.head);
+                const chainHead = await deadline(chain.head(), PAGE_PATIENCE_MS).catch(() => indexed.head);
                 const recent = await store.recentBlocks(20);
                 return {
                     chain: {
@@ -635,8 +646,8 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
             {
                 const address = normalize(params.address);
                 const [balance, isContract, token, transactions, transfers, flow] = await Promise.all([
-                    chain.balance(address).then(value => value.toString()).catch(() => '0'),
-                    chain.isContract(address).catch(() => false),
+                    deadline(chain.balance(address), PAGE_PATIENCE_MS).then(value => value.toString()).catch(() => null),
+                    deadline(chain.isContract(address), PAGE_PATIENCE_MS).catch(() => false),
                     store.token(address),
                     store.transactionsOfAddress(address, 1, 0),
                     store.transfersOfAddress(address, 1, 0),
@@ -733,6 +744,10 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
             {
                 const { limit, offset, page } = paging(query);
                 const ranked = await rankedAccounts.read('ranked', RANKED_TTL_MS, rankAccounts);
+                if (ranked === null)
+                {
+                    throw new HttpError(503, 'The node is not answering for balances.', { code: 'node-unavailable', expose: true });
+                }
                 // Lower-cased on the way in: the index stores addresses lower-cased, and a
                 // checksummed address pasted into the field must not miss its own row.
                 const term = (query.q ?? '').trim().toLowerCase();

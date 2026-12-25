@@ -126,6 +126,7 @@ export const fr: Dictionary = {
     'address.kind.token': 'Jeton',
     'address.activity': 'Activité',
     'address.balance': 'Solde',
+    'address.balance.unknown': 'inconnu',
     'address.received': 'Reçu',
     'address.sent': 'Envoyé',
     'address.fees': 'Frais payés',

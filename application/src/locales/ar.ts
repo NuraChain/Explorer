@@ -127,6 +127,7 @@ export const ar: Dictionary = {
     'address.kind.token': 'توكن',
     'address.activity': 'النشاط',
     'address.balance': 'الرصيد',
+    'address.balance.unknown': 'غير معروف',
     'address.received': 'الوارد',
     'address.sent': 'الصادر',
     'address.fees': 'الرسوم المدفوعة',

@@ -126,6 +126,7 @@ export const es: Dictionary = {
     'address.kind.token': 'Token',
     'address.activity': 'Actividad',
     'address.balance': 'Saldo',
+    'address.balance.unknown': 'desconocido',
     'address.received': 'Recibido',
     'address.sent': 'Enviado',
     'address.fees': 'Tarifas pagadas',

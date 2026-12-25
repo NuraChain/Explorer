@@ -205,7 +205,10 @@ export default component AddressPage()
             <div class="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 <div class="panel px-4 py-3">
                     <dt class="text-[13px] text-muted">{ locale.t('address.balance') }</dt>
-                    <dd class="mt-0.5 text-[16px] font-bold sm:text-[17px]"><span class="amount">{ formatValue(shown.balance, symbol, decimals) }</span></dd>
+                    {/* Null is a node that did not answer. That is not zero, and must not read as it. */}
+                    <dd class="mt-0.5 text-[16px] font-bold sm:text-[17px]">
+                        <span class={ shown.balance === null ? '' : 'amount' }>{ shown.balance === null ? locale.t('address.balance.unknown') : formatValue(shown.balance, symbol, decimals) }</span>
+                    </dd>
                 </div>
                 {/* The two numbers the page is FOR, in the two colours that mean them. */}
                 <div class="panel px-4 py-3">

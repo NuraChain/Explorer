@@ -142,6 +142,7 @@ export const en = {
     'address.kind.token': 'Token',
     'address.activity': 'Activity',
     'address.balance': 'Balance',
+    'address.balance.unknown': 'unknown',
     'address.received': 'Received',
     'address.sent': 'Sent',
     'address.fees': 'Fees paid',

@@ -126,6 +126,7 @@ export const zh: Dictionary = {
     'address.kind.token': '代币',
     'address.activity': '活动',
     'address.balance': '余额',
+    'address.balance.unknown': '未知',
     'address.received': '收到',
     'address.sent': '发出',
     'address.fees': '已付手续费',
