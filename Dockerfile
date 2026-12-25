@@ -24,12 +24,12 @@
 # rpc bind loopback by default. Without that the EVM half works and both modules report
 # themselves unreachable.
 
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 
 # Every stage starts from the manifests alone, so the dependency layers are rebuilt only when a
 # manifest or the lockfile changes. All three are needed: `npm ci` in a workspace root refuses a
 # lockfile whose workspaces it cannot see.
-FROM node:${NODE_VERSION}-bookworm-slim AS manifests
+FROM node:${NODE_VERSION}-trixie-slim AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY application/package.json application/
@@ -50,7 +50,7 @@ RUN npm run build
 FROM manifests AS deps
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 
-FROM node:${NODE_VERSION}-bookworm-slim
+FROM node:${NODE_VERSION}-trixie-slim
 
 # Without NODE_ENV=production the server takes its DEVELOPMENT path, which imports vite - a
 # devDependency this image does not install - and the boot dies. 4300 is the image's own port, not
