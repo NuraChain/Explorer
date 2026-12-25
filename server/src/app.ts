@@ -124,6 +124,28 @@ export interface ApiDeps
 
 const DEFAULT_LIMIT = 25;
 
+/** Everything a governance page needs from the node, as one reading. See `readGovernance`. */
+interface GovernanceReading
+{
+    params: CosmosParams | null;
+    proposals: CosmosProposal[];
+    total: number;
+    bondedTokens: string | null;
+    node: CosmosStatus | null;
+    writable: boolean;
+}
+
+/** Everything a staking page needs from the node, as one reading. See `readStaking`. */
+interface StakingReading
+{
+    params: StakingParams | null;
+    pool: StakingPool | null;
+    validators: StakingValidator[];
+    prefix: string;
+    node: CosmosStatus | null;
+    writable: boolean;
+}
+
 /** How long a governance answer is held. Proposals move on the scale of days, not of requests. */
 const GOVERNANCE_TTL_MS = 5_000;
 
@@ -219,16 +241,6 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
         return rows.map((row) => presentTransfer(row, tokens.get(row.token) ?? null));
     };
 
-    let governanceCache: {
-        at: number;
-        params: CosmosParams | null;
-        proposals: CosmosProposal[];
-        total: number;
-        bondedTokens: string | null;
-        node: CosmosStatus | null;
-        writable: boolean;
-    } | null = null;
-
     const paging = (query: { page?: number; limit?: number }): { limit: number; offset: number; page: number } =>
     {
         const limit = query.limit ?? DEFAULT_LIMIT;
@@ -236,33 +248,23 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
         return { limit, offset: (page - 1) * limit, page };
     };
 
+    const governance = new TtlCache<GovernanceReading>(1);
+
     /**
      * Everything a governance page needs, asked of the node once and held for a few seconds.
      *
      * Governance is the one section of this explorer that is NOT read from the index: a chain has
      * tens of proposals where it has millions of transactions, and every figure here is a live
      * answer from the module. The cache is what stops a list of twenty-five rows from asking the
-     * same five questions twenty-five times.
+     * same five questions twenty-five times, and readers who arrive while they are being asked
+     * share the answers rather than asking again.
      *
      * `params` is null exactly when the module's api did not answer - the node is not there, or
      * its REST api is off - and that is what decides whether the section exists at all. Being
      * able to VOTE is a second, separate question: see `writable`.
      */
-    const readGovernance = async (): Promise<{
-        params: CosmosParams | null;
-        proposals: CosmosProposal[];
-        total: number;
-        bondedTokens: string | null;
-        node: CosmosStatus | null;
-        writable: boolean;
-    }> =>
+    const readGovernance = (): Promise<GovernanceReading> => governance.read('governance', GOVERNANCE_TTL_MS, async () =>
     {
-        const now = Date.now();
-        if (governanceCache !== null && now - governanceCache.at < GOVERNANCE_TTL_MS)
-        {
-            return governanceCache;
-        }
-
         // All five at once. They are five different endpoints of the same node, and asking them
         // in turn would put a page's whole latency in series behind the slowest.
         const [params, page, bondedTokens, node, writable] = await Promise.all([
@@ -276,8 +278,7 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
             precompileEnabled(chain)
         ]);
 
-        governanceCache = {
-            at: now,
+        return {
             params,
             proposals: page?.rows ?? [],
             total: page?.total ?? 0,
@@ -285,18 +286,9 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
             node,
             writable
         };
-        return governanceCache;
-    };
+    });
 
-    let stakingCache: {
-        at: number;
-        params: StakingParams | null;
-        pool: StakingPool | null;
-        validators: StakingValidator[];
-        prefix: string;
-        node: CosmosStatus | null;
-        writable: boolean;
-    } | null = null;
+    const staking = new TtlCache<StakingReading>(1);
 
     /**
      * Everything a staking page needs, asked of the node once and held for a few seconds.
@@ -310,21 +302,8 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
      * usually states it outright, but where it does not, a `…valoper1…` address is the chain
      * saying the same thing.
      */
-    const readStaking = async (): Promise<{
-        params: StakingParams | null;
-        pool: StakingPool | null;
-        validators: StakingValidator[];
-        prefix: string;
-        node: CosmosStatus | null;
-        writable: boolean;
-    }> =>
+    const readStaking = (): Promise<StakingReading> => staking.read('staking', STAKING_TTL_MS, async () =>
     {
-        const now = Date.now();
-        if (stakingCache !== null && now - stakingCache.at < STAKING_TTL_MS)
-        {
-            return stakingCache;
-        }
-
         const [params, pool, validators, node, writable] = await Promise.all([
             readStakingParams(cosmos),
             readPool(cosmos),
@@ -334,8 +313,7 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
         ]);
 
         const rows = validators ?? [];
-        stakingCache = {
-            at: now,
+        return {
             params,
             pool,
             validators: rows,
@@ -343,8 +321,7 @@ function build({ store, chain, price, cosmos = NO_COSMOS }: ApiDeps)
             node,
             writable
         };
-        return stakingCache;
-    };
+    });
 
     // Resolved once rather than per request: `noPrice` is what a deployment with no exchange
     // configured answers with, and it must be the same object every time so the route below has

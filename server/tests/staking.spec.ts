@@ -219,6 +219,15 @@ describe('bech32, in the direction staking needs', () =>
 
 describe('the staking overview', () =>
 {
+    it('asks the node each question once, however many readers arrive together', async () =>
+    {
+        const get = await api();
+        const answers = await Promise.all(Array.from({ length: 10 }, () => get('/api/staking')));
+        expect(answers.map((answer) => answer.status)).toEqual(Array.from({ length: 10 }, () => 200));
+        expect(asked).not.toEqual([]);
+        expect(asked).toEqual([...new Set(asked)]);
+    });
+
     it('reports the module, the pool and the set', async () =>
     {
         const overview = await (await (await api())('/api/staking')).json() as StakingOverview;

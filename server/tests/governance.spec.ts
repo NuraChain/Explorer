@@ -243,6 +243,23 @@ describe('a node that is not answering', () =>
 
 describe('the governance overview', () =>
 {
+    it('asks the node each question once, however many readers arrive together', async () =>
+    {
+        const get = await api();
+        const node = globalThis.fetch;
+        const asked: string[] = [];
+        vi.stubGlobal('fetch', (url: string, init?: RequestInit): Promise<Response> =>
+        {
+            asked.push(url);
+            return node(url, init);
+        });
+
+        const answers = await Promise.all(Array.from({ length: 10 }, () => get('/api/governance')));
+        expect(answers.map((answer) => answer.status)).toEqual(Array.from({ length: 10 }, () => 200));
+        expect(asked).not.toEqual([]);
+        expect(asked).toEqual([...new Set(asked)]);
+    });
+
     it('counts the proposals by what became of them', async () =>
     {
         const get = await api();
