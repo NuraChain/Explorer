@@ -4,7 +4,7 @@ import type { Logger } from '@azerothjs/logger';
 import { DataSource, MigrationExecutor, type EntityManager, type EntitySchema, type Logger as OrmLogger } from 'typeorm';
 
 import type { AddressDirection, BlockFilter, TxStatusFilter } from '../schemas.ts';
-import { dataSourceOptions, type Connection } from './data-source.ts';
+import { dataSourceOptions, UNCAPPED, type Connection } from './data-source.ts';
 import { Block, Token, Transaction, Transfer } from './entities.ts';
 import {
     DAY_SECONDS,
@@ -316,7 +316,7 @@ async function migrate(source: DataSource, schema: string): Promise<string[]>
         await runner.startTransaction();
         await runner.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`nura-explorer:migrate:${ schema }`]);
         // A migration over a long chain may rewrite every row; the default statement cap is for requests.
-        await runner.query('SET LOCAL statement_timeout = 0');
+        await runner.query(UNCAPPED);
         const executor = new MigrationExecutor(source, runner);
         // Joins the transaction above rather than opening its own.
         executor.transaction = 'all';
@@ -498,7 +498,7 @@ export class IndexStore
             if (readOnly)
             {
                 await runner.query('SET TRANSACTION READ ONLY');
-                await runner.query('SET LOCAL statement_timeout = 0');
+                await runner.query(UNCAPPED);
             }
             const frame: Frame = { manager: runner.manager, live: true, readOnly };
             try

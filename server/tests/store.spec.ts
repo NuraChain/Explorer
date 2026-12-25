@@ -7,12 +7,15 @@
 // The behaviours worth pinning here are the ones a reader would never see failing directly: rows
 // written twice by a retry, a rollback that leaves half a block behind, an ordering that quietly
 // depends on insertion order, and the address queries this whole file exists to make possible.
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
+
+import pg from 'pg';
 import { describe, it, expect } from 'vitest';
 import { DataSource } from 'typeorm';
 
-import { dataSourceOptions } from '../src/chain/data-source.ts';
+import { BoundedClient, dataSourceOptions, UNCAPPED } from '../src/chain/data-source.ts';
 import { normalize, type BlockRow, type TransactionRow, type TransferRow } from '../src/chain/rows.ts';
-import type { IndexStore } from '../src/chain/store.ts';
+import { IndexStore } from '../src/chain/store.ts';
 import { inspect, openTestStore, reopen, schemaOf, testDatabase } from './support/database.ts';
 import { ALICE, BOB, CAROL, MINER, TOKEN, ZERO } from './support/fixtures.ts';
 
@@ -1474,6 +1477,96 @@ describe('concurrent access', () =>
         {
             expect(await index.blockByNumber(number)).not.toBeNull();
             expect(await index.transactionByHash(`0xt${ number }`)).not.toBeNull();
+        }
+    });
+});
+
+describe('a database that stops answering', () =>
+{
+    /**
+     * A TCP hop in front of the test database that can lose every packet: what a paused database
+     * or a dropped route looks like from here. Nothing is refused and nothing is closed.
+     */
+    async function hop(): Promise<{ url: string; freeze(): void; thaw(): void; close(): void }>
+    {
+        const target = new URL(testDatabase());
+        let frozen = false;
+        const pairs: Array<{ near: Socket; far: Socket; lost: boolean }> = [];
+        const server = createServer((near) =>
+        {
+            const pair = { near, far: connect(Number(target.port === '' ? 5432 : target.port), target.hostname), lost: frozen };
+            pairs.push(pair);
+            for (const [from, to] of [[near, pair.far], [pair.far, near]] as const)
+            {
+                from.on('error', () => undefined);
+                from.on('data', (bytes) => pair.lost || to.write(bytes));
+                from.on('close', () => pair.lost || to.destroy());
+            }
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const url = new URL(target);
+        url.hostname = '127.0.0.1';
+        url.port = String((server.address() as AddressInfo).port);
+        return {
+            url: url.href,
+            freeze: () =>
+            {
+                frozen = true;
+                pairs.forEach((pair) => pair.lost = true);
+            },
+            thaw: () => frozen = false,
+            close: () =>
+            {
+                pairs.forEach((pair) => [pair.near, pair.far].forEach((socket) => socket.destroy()));
+                server.close();
+            }
+        };
+    }
+
+    it('costs the read an error, and the pool nothing once it is back', async () =>
+    {
+        const schema = schemaOf(await store());
+        const line = await hop();
+        // One connection: if the one that went silent were kept, nothing could be read after it.
+        const index = await IndexStore.open({
+            connection: { url: line.url, schema, poolSize: 1, extra: { answerTimeoutMillis: 300 } }
+        });
+        try
+        {
+            expect(await index.getMeta('cursor')).toBeNull();
+
+            line.freeze();
+            await expect(index.getMeta('cursor')).rejects.toThrow();
+
+            line.thaw();
+            expect(await index.getMeta('cursor')).toBeNull();
+        }
+        finally
+        {
+            await index.close();
+            line.close();
+        }
+    });
+
+    it('waits as long as it takes for a statement whose cap was lifted, and only for those', async () =>
+    {
+        const settings = { connectionString: testDatabase(), max: 1, Client: BoundedClient, answerTimeoutMillis: 200 };
+        const pool = new pg.Pool(settings);
+        const client = await pool.connect();
+        client.on('error', () => undefined);
+        try
+        {
+            await client.query('BEGIN');
+            await client.query(UNCAPPED);
+            await expect(client.query('SELECT pg_sleep(0.5)')).resolves.toBeDefined();
+            await client.query('COMMIT');
+
+            await expect(client.query('SELECT pg_sleep(0.5)')).rejects.toThrow();
+        }
+        finally
+        {
+            client.release(true);
+            await pool.end();
         }
     });
 });

@@ -44,6 +44,56 @@ export interface Connection
     extra?: Record<string, unknown>;
 }
 
+/** Lifts the statement cap for the rest of a transaction, on the server and in {@link BoundedClient} alike. */
+export const UNCAPPED = 'SET LOCAL statement_timeout = 0';
+
+/** What {@link BoundedClient} takes beyond pg's own options. */
+interface BoundedClientConfig extends pg.ClientConfig
+{
+    answerTimeoutMillis?: number;
+}
+
+/**
+ * pg's client, with an end to how long it waits to be answered.
+ *
+ * `statement_timeout` is the SERVER's promise, so it is worth nothing once the server is paused or
+ * its packets stop arriving: the query waits until the kernel gives the connection up, a quarter of
+ * an hour later, and takes its place in the pool with it. pg's own `query_timeout` fails the query
+ * but hands the silent connection back to the pool, for the next caller to wait on. This one ends
+ * the connection, which fails the query and has the pool open another.
+ */
+export class BoundedClient extends pg.Client
+{
+    /** Inside a transaction that lifted the server's cap, where a long wait is expected. */
+    #uncapped = false;
+
+    constructor(config: BoundedClientConfig = {})
+    {
+        super(config);
+        const limit = config.answerTimeoutMillis ?? 0;
+        const ask = this.query.bind(this) as (...args: unknown[]) => unknown;
+        this.query = ((...args: unknown[]) =>
+        {
+            const answer = ask(...args);
+            if (args[0] === 'COMMIT' || args[0] === 'ROLLBACK')
+            {
+                this.#uncapped = false;
+            }
+            if (limit > 0 && !this.#uncapped && answer instanceof Promise)
+            {
+                const timer = setTimeout(() => void this.end(), limit);
+                const settled = (): void => clearTimeout(timer);
+                answer.then(settled, settled);
+            }
+            if (args[0] === UNCAPPED)
+            {
+                this.#uncapped = true;
+            }
+            return answer;
+        }) as typeof this.query;
+    }
+}
+
 /** Every migration, in order - an explicit list like the entities, never a glob. */
 const MIGRATIONS = [InitialIndex1792713600000];
 
@@ -81,6 +131,9 @@ export function dataSourceOptions(connection: Connection): PostgresOptions
             lock_timeout: 10_000,
             idle_in_transaction_session_timeout: 60_000,
             keepAlive: true,
+            // Past the server's own cap, so it speaks only when the server no longer does.
+            Client: BoundedClient,
+            answerTimeoutMillis: 35_000,
             ...connection.extra
         }
     };
