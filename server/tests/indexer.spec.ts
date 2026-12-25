@@ -604,10 +604,9 @@ describe('the follower loop', () =>
         expect((await store.stats()).blocks).toBe(9);
     });
 
-    it('starts even when the genesis check itself fails', async () =>
+    it('follows a node that answers for everything but its genesis, without asking for it forever', async () =>
     {
-        // A node that is down at boot must not stop the server from serving what is already
-        // indexed - the loop retries, it does not exit.
+        // A pruned node no longer has its first block and never will.
         const blocks = chainOf(2);
         const store = await openTestStore({ strict: false });
         let asked = 0;
@@ -616,15 +615,57 @@ describe('the follower loop', () =>
             genesisHash: async () =>
             {
                 asked++;
-                throw new Error('ECONNREFUSED');
+                throw new Error('block not found');
             }
         });
 
         const handle = follow(startIndexer(store, chain, silent));
         await handle.ready;
-
-        expect(asked).toBe(1);
         expect((await store.stats()).blocks).toBe(2);
+
+        // Twice in the first pass, the second time once the node had proved it was there.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(asked).toBe(2);
+    });
+
+    // How many questions go unanswered before the node is up: the genesis alone, so that it comes
+    // up in the middle of the first pass, or that whole pass.
+    it.each([1, 2])('asks for the genesis again when the node was down for the first %i questions, before it indexes anything', async (missed) =>
+    {
+        // The explorer restarts while its node is being replaced: nobody answers at boot, and what
+        // comes up afterwards is another chain. Shorter than the index on purpose - with no
+        // identity check the follower waits at a height this chain has not reached.
+        const store = await openTestStore({ strict: false });
+        await store.ensureChain('0xsomeotherchain');
+        await store.insertBlocks([{
+            block: { number: 9, hash: '0xstale', parent_hash: '0x00', timestamp: 1, miner: MINER,
+                gas_used: '0', gas_limit: '0', base_fee: null, size: 0, tx_count: 0 },
+            transactions: [],
+            transfers: []
+        }]);
+        await store.setCursor(9);
+
+        const blocks = chainOf(3);
+        let calls = 0;
+        const down = async <T>(answer: T): Promise<T> =>
+        {
+            calls++;
+            if (calls <= missed)
+            {
+                throw new Error('ECONNREFUSED');
+            }
+            return answer;
+        };
+        const chain = stubChain(blocks, {
+            env: { pollMs: 5 },
+            genesisHash: () => down('0xa0'),
+            head: () => down(2)
+        });
+
+        await follow(startIndexer(store, chain, silent)).ready;
+        expect(await store.blockByNumber(9)).toBeNull();
+        expect((await store.stats()).blocks).toBe(3);
+        expect(await store.getMeta('genesis')).toBe('0xa0');
     });
 
     it('stops asking the node once it is told to stop', async () =>

@@ -62,20 +62,10 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
 
     const loop = async (): Promise<void> =>
     {
-        try
-        {
-            if (await store.ensureChain(await abortable(chain.genesisHash(), signal)))
-            {
-                log.warn('chain changed under the index - wiped and resyncing');
-            }
-        }
-        catch (error)
-        {
-            if (!signal.aborted)
-            {
-                log.error('cannot reach the chain', { error: String(error) });
-            }
-        }
+        // Whether the index is known to be THIS chain's. Nothing is written before it is: a node
+        // that is down at boot may come back as another chain, and an index that never noticed
+        // waits at a height the new one has not reached, or is thrown away at the next boot.
+        let identified = false;
 
         // Passes that failed in a row with nothing written. A pass that fails repeats everything it
         // asked for, which during a catch-up is a whole batch of blocks and the one after it - so a
@@ -86,6 +76,11 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
             let wait = chain.env.pollMs;
             try
             {
+                if (!identified)
+                {
+                    await identify(store, chain, log, signal);
+                    identified = true;
+                }
                 await syncOnce(store, chain, log, signal, () =>
                 {
                     failures = 0;
@@ -121,6 +116,33 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
             await running;
         }
     };
+}
+
+/**
+ * Settles whether the index was built from the chain behind the node, and wipes it if it was not.
+ *
+ * Rejects while the node is down, for the next pass to ask again. A node that answers for its head
+ * and still refuses its genesis is a pruned one, which will never have it: that index is followed
+ * unchecked, because the alternative is not following it at all.
+ */
+async function identify(store: IndexStore, chain: ChainGateway, log: Logger, signal: AbortSignal): Promise<void>
+{
+    const genesis = await abortable(chain.genesisHash(), signal).catch(async () =>
+    {
+        // The head first, THEN the genesis again: the other way round, a node that came up between
+        // the two would pass for a pruned one.
+        await abortable(chain.head(), signal);
+        return abortable(chain.genesisHash(), signal).catch((error: unknown) =>
+        {
+            signal.throwIfAborted();
+            log.warn('the node does not serve its genesis - cannot tell whether the chain changed', { error: String(error) });
+            return null;
+        });
+    });
+    if (genesis !== null && await store.ensureChain(genesis))
+    {
+        log.warn('chain changed under the index - wiped and resyncing');
+    }
 }
 
 /**
