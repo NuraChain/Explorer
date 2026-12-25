@@ -176,6 +176,38 @@ describe('SwapPriceFeed - one reading, however many people are watching', () =>
         expect(String(seen[0])).toContain('503');
     });
 
+    it('leaves an exchange that is down alone for a TTL, however many visitors ask', async () =>
+    {
+        vi.useFakeTimers();
+        const upstream = exchange();
+        upstream.state.reachable = false;
+        const feed = new SwapPriceFeed(ENV, 'NURA', { fetch: upstream.impl });
+
+        for (let visitor = 0; visitor < 5; visitor++)
+        {
+            expect((await feed.read()).usd).toBeNull();
+        }
+        expect(upstream.state.calls).toBe(1);
+
+        upstream.state.reachable = true;
+        vi.advanceTimersByTime(ENV.ttlMs);
+        expect((await feed.read()).usd).toBe(NURA_USD);
+        expect(upstream.state.calls).toBe(2);
+    });
+
+    it('holds "this coin is not quoted" as long as it would hold a price', async () =>
+    {
+        vi.useFakeTimers();
+        const upstream = exchange([]);
+        const feed = new SwapPriceFeed(ENV, 'NURA', { fetch: upstream.impl });
+
+        for (let visitor = 0; visitor < 5; visitor++)
+        {
+            expect((await feed.read()).usd).toBeNull();
+        }
+        expect(upstream.state.calls).toBe(1);
+    });
+
     it('asks nothing at all when no exchange is configured', async () =>
     {
         const upstream = exchange();

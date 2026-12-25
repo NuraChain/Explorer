@@ -112,6 +112,13 @@ export class SwapPriceFeed implements PriceSource
     /** The last reading that carried a price, and when it was taken. */
     #held: { usd: number; at: number } | null = null;
 
+    /**
+     * When the exchange last finished answering, whatever it said. The TTL runs from here and not
+     * from the held reading: an exchange that is down, or no longer quotes the coin, leaves nothing
+     * held, and would otherwise be asked again by every visitor.
+     */
+    #askedAt = Number.NEGATIVE_INFINITY;
+
     /** The request in flight, so a burst on a cold cache makes one call and not one per visitor. */
     #inflight: Promise<void> | null = null;
 
@@ -126,8 +133,7 @@ export class SwapPriceFeed implements PriceSource
 
     public async read(): Promise<NativePrice>
     {
-        const held = this.#held;
-        if (this.#env.apiUrl !== '' && (held === null || Date.now() - held.at >= this.#env.ttlMs))
+        if (this.#env.apiUrl !== '' && (this.#inflight !== null || Date.now() - this.#askedAt >= this.#env.ttlMs))
         {
             await this.#load();
         }
@@ -140,6 +146,7 @@ export class SwapPriceFeed implements PriceSource
             .catch((error: unknown) => this.#onError(error))
             .finally(() =>
             {
+                this.#askedAt = Date.now();
                 this.#inflight = null;
             });
         await this.#inflight;
