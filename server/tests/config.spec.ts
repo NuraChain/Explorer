@@ -278,7 +278,7 @@ describe('the .env example stays in step with the code', () =>
             'DATABASE_URL', 'DATABASE_POOL_SIZE', 'TEST_DATABASE_URL',
             'COSMOS_REST_URL', 'COMETBFT_RPC_URL', 'COSMOS_TIMEOUT_MS',
             'SWAP_API_URL', 'PRICE_TTL_MS', 'PRICE_STALE_MS', 'PRICE_TIMEOUT_MS',
-            'PORT', 'NODE_ENV', 'HOST', 'CLIENT_DIR', 'SSR_ENTRY'
+            'PORT', 'NODE_ENV', 'HOST', 'TRUST_PROXY', 'CLIENT_DIR', 'SSR_ENTRY'
         ];
         for (const name of declared)
         {

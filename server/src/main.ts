@@ -1,6 +1,6 @@
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { pipeline, requestId, securityHeaders, rateLimit, logRequests, loadConfig, num, oneOf, str } from '@azerothjs/http';
+import { pipeline, requestId, securityHeaders, rateLimit, logRequests, flag, loadConfig, num, oneOf, str } from '@azerothjs/http';
 import { manifestOf } from '@azerothjs/http/api';
 import { serve, handleShutdownSignals } from '@azerothjs/http/node';
 import { imageHandler, type KitErrorObserver, type PageRenderer, type PageRoute } from '@azerothjs/kit';
@@ -16,6 +16,7 @@ import { connectionOf, loadDatabaseEnv } from './chain/data-source.ts';
 import { IndexStore } from './chain/store.ts';
 import { startIndexer } from './chain/indexer.ts';
 import { loadPriceEnv, SwapPriceFeed } from './price.ts';
+import { visitorKey } from './visitor.ts';
 
 // ONE .env, at the repository root. Resolved from this module rather than from the working
 // directory, so it is found however the process is started. A variable already in the environment wins over the file.
@@ -59,6 +60,7 @@ const config = read(() => loadConfig({
     // Bound only by the development session; production keeps the adapter's own bind, which is
     // what a container needs. Required anyway, so the .env is the one place it is decided.
     host: str('HOST'),
+    trustProxy: flag('TRUST_PROXY'),
     clientDir: str('CLIENT_DIR'),
     ssrEntry: str('SSR_ENTRY')
 }));
@@ -189,7 +191,7 @@ const handler = pipeline(
     app,
     requestId(),
     securityHeaders(),
-    rateLimit({ limit: 200, windowMs: 60_000 })
+    rateLimit({ limit: 200, windowMs: 60_000, key: visitorKey(config.trustProxy) })
 );
 
 const served = await serve(handler, {
