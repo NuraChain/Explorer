@@ -3,6 +3,7 @@ import { Link, useLoader } from 'azerothjs';
 import { formatGwei, formatValue, gasShare, shortHash } from '../lib/format.ts';
 import type { HomeData } from '../lib/loaders.ts';
 import { explorerSchema, pageHead } from '../lib/head.ts';
+import { whileVisible } from '../lib/poll.ts';
 import { useLocale } from '../stores/locale.store.ts';
 
 import Icon from '../icons/icon.component.azeroth';
@@ -33,8 +34,7 @@ export default component Home()
     // moments. Cleared when the page unmounts.
     effect
     {
-        const timer = setInterval(() => void loaded.refetch(), 5000);
-        return () => clearInterval(timer);
+        return whileVisible(() => void loaded.refetch(), 5000);
     }
 
     derived summary = loaded.data()?.stats;

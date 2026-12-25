@@ -4,6 +4,7 @@ import { client } from '../api.ts';
 import { formatValue } from '../lib/format.ts';
 import { pageHead } from '../lib/head.ts';
 import type { ChainData } from '../lib/loaders.ts';
+import { whileVisible } from '../lib/poll.ts';
 import { useLocale } from '../stores/locale.store.ts';
 
 import HashLink from '../components/chain/hash-link.component.azeroth';
@@ -59,8 +60,7 @@ export default component AccountsPage()
 
     effect
     {
-        const timer = setInterval(() => accounts.refetch(), 10_000);
-        return () => clearInterval(timer);
+        return whileVisible(() => void accounts.refetch(), 10_000);
     }
 
     derived symbol = summary?.chain.symbol ?? '';

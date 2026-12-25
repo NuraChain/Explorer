@@ -1,5 +1,6 @@
 import { client } from '../../api.ts';
 import { formatUsd } from '../../lib/format.ts';
+import { whileVisible } from '../../lib/poll.ts';
 import { useLocale } from '../../stores/locale.store.ts';
 
 import Icon from '../../icons/icon.component.azeroth';
@@ -26,8 +27,7 @@ export default component PriceTicker()
 
     effect
     {
-        const timer = setInterval(() => price.refetch(), REFRESH_MS);
-        return () => clearInterval(timer);
+        return whileVisible(() => void price.refetch(), REFRESH_MS);
     }
 
     /** The quote as it will be shown, or null when there is nothing to show. */
