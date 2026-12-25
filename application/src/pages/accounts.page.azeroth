@@ -60,7 +60,7 @@ export default component AccountsPage()
 
     effect
     {
-        return whileVisible(() => void accounts.refetch(), 10_000);
+        return whileVisible(() => accounts.refetch(), 10_000);
     }
 
     derived symbol = summary?.chain.symbol ?? '';

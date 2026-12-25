@@ -27,7 +27,7 @@ export default component PriceTicker()
 
     effect
     {
-        return whileVisible(() => void price.refetch(), REFRESH_MS);
+        return whileVisible(() => price.refetch(), REFRESH_MS);
     }
 
     /** The quote as it will be shown, or null when there is nothing to show. */

@@ -34,7 +34,7 @@ export default component Home()
     // moments. Cleared when the page unmounts.
     effect
     {
-        return whileVisible(() => void loaded.refetch(), 5000);
+        return whileVisible(() => loaded.refetch(), 5000);
     }
 
     derived summary = loaded.data()?.stats;
