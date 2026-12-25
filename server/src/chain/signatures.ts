@@ -938,7 +938,8 @@ const FUNCTIONS: ReadonlyArray<readonly [string, Mutability, string, string?]> =
     ['MIN_REFERRAL_BPS()', 'view', 'uint16'],
     ['MIN_SEATS()', 'view', 'uint256'],
     ['REFEREE_ROLE()', 'view', 'bytes32'],
-    ['cancel(bytes32)', 'nonpayable', '', 'bytes32 nonce'],
+    // A stake's nonce here, a market's key on the Arcade markets - so it is left unnamed.
+    ['cancel(bytes32)', 'nonpayable', ''],
     ['deposit(address)', 'payable', '', 'address referrer'],
     ['feeOf(string)', 'view', 'uint16', 'string game'],
     ['fees()', 'view', 'uint256'],

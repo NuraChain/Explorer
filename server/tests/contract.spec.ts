@@ -24,6 +24,13 @@ function dispatcher(signatures: string[]): string
     return `0x6080604052600436106100355760003560e01c${ body }5b600080fd`;
 }
 
+/** An address to pass as an argument. */
+const RECIPIENT = '0x00000000000000000000000000000000000000bb';
+
+/** The calldata of a call the table can encode. */
+const calldata = (signature: string, args: string[]): string =>
+    encodeCall(FUNCTION_BY_SELECTOR.get(selectorOf(signature))!, args);
+
 describe('analyze - size and shape', () =>
 {
     it('reports the byte length, not the hex length', () =>
@@ -317,10 +324,6 @@ describe('property: analysis over arbitrary bytecode', () =>
 
 describe('describeCall: calldata read back through the table', () =>
 {
-    const RECIPIENT = '0x00000000000000000000000000000000000000bb';
-    const calldata = (signature: string, args: string[]): string =>
-        encodeCall(FUNCTION_BY_SELECTOR.get(selectorOf(signature))!, args);
-
     it('names the function and every argument it was passed', () =>
     {
         const data = calldata('transfer(address,uint256)', [RECIPIENT, '115792089237316195423570985008687907853269984665640564039457584007913129639935']);
@@ -391,5 +394,15 @@ describe('describeCall: calldata read back through the table', () =>
         expect(describeCall(whole.slice(0, 40)).signature).toBe('');
         // The selector alone: an empty tail decodes to no values at all rather than throwing.
         expect(describeCall('0xa9059cbb').signature).toBe('');
+    });
+});
+
+describe('naming the Arcade markets', () =>
+{
+    const id = (digit: string): string => `0x${ digit.repeat(64) }`;
+
+    it('does not call the argument of cancel a nonce, when a market cancels by its key', () =>
+    {
+        expect(describeCall(calldata('cancel(bytes32)', [id('a')])).args.map((arg) => arg.name)).toEqual(['']);
     });
 });
