@@ -30,6 +30,9 @@ export interface IndexerHandle
 /** How far back a reorg is allowed to rewrite before we treat the chain as unrecognisable. */
 const MAX_REORG_DEPTH = 64;
 
+/** The longest wait between two failing passes, and so the longest a recovered node goes unnoticed. */
+const MAX_RETRY_MS = 60_000;
+
 export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger): IndexerHandle
 {
     const controller = new AbortController();
@@ -74,11 +77,20 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
             }
         }
 
+        // Passes that failed in a row with nothing written. A pass that fails repeats everything it
+        // asked for, which during a catch-up is a whole batch of blocks and the one after it - so a
+        // fault that does not clear on its own is asked about less and less often.
+        let failures = 0;
         while (!signal.aborted)
         {
+            let wait = chain.env.pollMs;
             try
             {
-                await syncOnce(store, chain, log, signal);
+                await syncOnce(store, chain, log, signal, () =>
+                {
+                    failures = 0;
+                });
+                failures = 0;
                 // A pass the stop cut short has caught up to nothing.
                 if (!signal.aborted)
                 {
@@ -90,10 +102,12 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
                 // Being told to stop is not a failure, and the pass it ended is not one to report.
                 if (!signal.aborted)
                 {
-                    log.error('sync failed', { error: String(error) });
+                    wait = Math.max(wait, Math.min(wait * 2 ** failures, MAX_RETRY_MS));
+                    failures++;
+                    log.error('sync failed', { error: String(error), retryInMs: wait });
                 }
             }
-            await pause(chain.env.pollMs);
+            await pause(wait);
         }
     };
     const running = loop();
@@ -115,8 +129,12 @@ export function startIndexer(store: IndexStore, chain: ChainGateway, log: Logger
  * `signal` ends it at the next node call or batch boundary, rejecting with the signal's reason. A
  * write already under way is let finish: each batch is one transaction, and a stop must never be
  * what leaves half of one behind.
+ *
+ * `onBatch` hears about every batch as it lands, so a pass that fails part-way still counts as one
+ * that got somewhere.
  */
-export async function syncOnce(store: IndexStore, chain: ChainGateway, log: Logger, signal?: AbortSignal): Promise<void>
+export async function syncOnce(store: IndexStore, chain: ChainGateway, log: Logger, signal?: AbortSignal,
+    onBatch?: () => void): Promise<void>
 {
     const head = await abortable(chain.head(), signal);
     await rewindIfReorged(store, chain, log, signal);
@@ -171,6 +189,7 @@ export async function syncOnce(store: IndexStore, chain: ChainGateway, log: Logg
             await store.insertBlocks(prepared);
             await store.setCursor(to);
         });
+        onBatch?.();
 
         indexed += blocks.length;
         report(log, { from, to, head, indexed, backlog, startedAt, prepared });

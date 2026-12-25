@@ -1,4 +1,14 @@
-import { createPublicClient, defineChain, erc20Abi, http, type Chain, type PublicClient } from 'viem';
+import {
+    BaseError,
+    createPublicClient,
+    defineChain,
+    erc20Abi,
+    http,
+    MethodNotFoundRpcError,
+    MethodNotSupportedRpcError,
+    type Chain,
+    type PublicClient
+} from 'viem';
 import { loadConfig, num, str } from '@azerothjs/http';
 
 // The chain this explorer indexes, described ONCE from the environment. Nothing downstream
@@ -281,9 +291,9 @@ export class ChainReader implements ChainGateway
     }
 
     /**
-     * Whether the node serves `eth_getBlockReceipts`. Probed once on first use: NuraChain has
-     * it, hardhat's dev node does not, and an explorer that only runs against one of those is
-     * not portable. Undefined until answered.
+     * Whether the node serves `eth_getBlockReceipts`. Probed on first use: NuraChain has it,
+     * hardhat's dev node does not, and an explorer that only runs against one of those is not
+     * portable. Undefined until the node has said which, and settled for good once it has.
      */
     #blockReceipts: boolean | undefined = undefined;
 
@@ -299,11 +309,16 @@ export class ChainReader implements ChainGateway
             await this.#client.getBlockReceipts({ blockNumber: BigInt(number) });
             this.#blockReceipts = true;
         }
-        catch
+        catch (error)
         {
-            // The node refused it - take the per-transaction path for the rest of this process
-            // rather than paying the failure once per block.
-            this.#blockReceipts = false;
+            // Only "no such method" settles it, and then for the rest of this process rather than
+            // paying the failure once per range. Any other failure - a timeout, a busy node - says
+            // nothing about the method: this range is read per transaction and the next one asks
+            // again, because settling on it would cost a call per transaction until a restart.
+            if (isMissingMethod(error))
+            {
+                this.#blockReceipts = false;
+            }
         }
     }
 
@@ -391,6 +406,13 @@ export class ChainReader implements ChainGateway
         // keeps every HTTP batch full without ever asking for more than the node will give.
         return mapWithLimit(numbers, this.env.concurrency, n => this.#blockWithReceipts(n));
     }
+}
+
+/** Whether a failed call failed because the node does not serve the method at all. */
+function isMissingMethod(error: unknown): boolean
+{
+    return error instanceof BaseError && error.walk((cause) =>
+        cause instanceof MethodNotFoundRpcError || cause instanceof MethodNotSupportedRpcError) !== null;
 }
 
 /** `Promise.all` with a ceiling on how many run at once; results keep the input's order. */

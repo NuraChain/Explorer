@@ -553,6 +553,57 @@ describe('the follower loop', () =>
         expect((await store.stats()).blocks).toBe(2);
     });
 
+    it('waits longer after each pass that fails, rather than asking at the same rate forever', async () =>
+    {
+        const store = await openTestStore({ strict: false });
+        const asked: number[] = [];
+        await new Promise<void>((resolve) =>
+        {
+            const chain = stubChain(chainOf(1), {
+                env: { pollMs: 10 },
+                head: async () =>
+                {
+                    asked.push(performance.now());
+                    if (asked.length === 6)
+                    {
+                        resolve();
+                    }
+                    throw new Error('node is down');
+                }
+            });
+            follow(startIndexer(store, chain, silent));
+        });
+
+        // 10 + 20 + 40 + 80 + 160, less what a timer may fire early by. At a flat 10 it is 50.
+        expect(asked[5]! - asked[0]!).toBeGreaterThan(290);
+    });
+
+    it('keeps its pace through a catch-up that fails here and there but still advances', async () =>
+    {
+        // Every height past the first fails once. Each pass writes a block before it fails, so none
+        // of them is a node that is down - and a wait that doubled eight times over would be 5 s.
+        const blocks = chainOf(9);
+        const store = await openTestStore({ strict: false });
+        const failed = new Set<number>([0]);
+        const chain = stubChain(blocks, {
+            env: { pollMs: 20, batchSize: 1 },
+            range: async (from, to) =>
+            {
+                if (!failed.has(from))
+                {
+                    failed.add(from);
+                    throw new Error('one flaky answer');
+                }
+                return blocks.filter((entry) => entry.number >= from && entry.number <= to);
+            }
+        });
+
+        const started = performance.now();
+        await follow(startIndexer(store, chain, silent)).ready;
+        expect(performance.now() - started).toBeLessThan(2500);
+        expect((await store.stats()).blocks).toBe(9);
+    });
+
     it('starts even when the genesis check itself fails', async () =>
     {
         // A node that is down at boot must not stop the server from serving what is already

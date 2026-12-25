@@ -89,7 +89,8 @@ function nodeReceipt(number: number, index: number, status = '0x1'): Record<stri
  * A node made of a `fetch` stub.
  *
  * `answer` maps a method to its result, or throws to make the node refuse it - which is how the
- * `eth_getBlockReceipts` probe and every failure path below are driven. Batched requests arrive as
+ * `eth_getBlockReceipts` probe and every failure path below are driven. A refusal says "no such
+ * method" unless the error thrown carries a `code` of its own. Batched requests arrive as
  * an array and are answered as one, exactly as a real endpoint does.
  */
 function stubNode(answer: (call: RpcCall) => unknown): { calls: RpcCall[]; requests: number }
@@ -112,7 +113,8 @@ function stubNode(answer: (call: RpcCall) => unknown): { calls: RpcCall[]; reque
             }
             catch (error)
             {
-                return { jsonrpc: '2.0', id: entry.id, error: { code: -32601, message: String((error as Error).message) } };
+                const { code = -32601, message } = error as Error & { code?: number };
+                return { jsonrpc: '2.0', id: entry.id, error: { code, message } };
             }
         });
 
@@ -378,6 +380,49 @@ describe('reading a range of blocks', () =>
 
         const probes = node.calls.filter((call) => call.method === 'eth_getBlockReceipts');
         expect(probes).toHaveLength(1);
+    });
+
+    it('never asks again once the node has said it has no such method', async () =>
+    {
+        const node = serving({ blockReceipts: false });
+        const chain = reader();
+        await chain.range(0, 1);
+        await chain.range(2, 3);
+
+        expect(node.calls.filter((call) => call.method === 'eth_getBlockReceipts')).toHaveLength(1);
+    });
+
+    it('does not take one failed probe for a node without eth_getBlockReceipts', async () =>
+    {
+        // A node that was busy at the wrong moment still has the method. Taking the slow path for
+        // the life of the process would cost a call per TRANSACTION where one per block does.
+        let failures = 1;
+        const node = stubNode(({ method, params }) =>
+        {
+            const number = Number(params[0] as string);
+            if (method === 'eth_getBlockByNumber')
+            {
+                return nodeBlock(number, 3);
+            }
+            if (method === 'eth_getBlockReceipts')
+            {
+                if (failures-- > 0)
+                {
+                    throw Object.assign(new Error('request timed out upstream'), { code: -32000 });
+                }
+                return [0, 1, 2].map((index) => nodeReceipt(number, index));
+            }
+            const hash = params[0] as string;
+            return nodeReceipt(Number.parseInt(hash.slice(2, 4), 10), Number.parseInt(hash.slice(4), 10));
+        });
+
+        const chain = reader();
+        // The range the probe failed on is still read, the slow way.
+        expect((await chain.range(1, 2)).flatMap((entry) => entry.transactions.map((row) => row.status))).toEqual([1, 1, 1, 1, 1, 1]);
+
+        node.calls.length = 0;
+        expect((await chain.range(3, 4)).flatMap((entry) => entry.transactions.map((row) => row.status))).toEqual([1, 1, 1, 1, 1, 1]);
+        expect(node.calls.filter((call) => call.method === 'eth_getTransactionReceipt')).toEqual([]);
     });
 
     it('leaves a transaction UNKNOWN when its receipt never came back', async () =>
