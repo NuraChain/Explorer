@@ -887,6 +887,41 @@ const FUNCTIONS: ReadonlyArray<readonly [string, Mutability, string, string?]> =
     ['setAchievementURI(uint256,string)', 'nonpayable', '', 'uint256 id, string metadataURI'],
     ['setURI(string)', 'nonpayable', '', 'string newUri'],
 
+    // --- Arcade markets -------------------------------------------------------------------------
+    // Pari-mutuel bets on Arcade's games: whoever backed the outcome that happened shares the
+    // pool. Every bet is `place`d with a `Ticket` the OPERATOR_ROLE server signed (EIP-712, see
+    // `ticketDigest`) and the market's whole `Terms`, which the ticket names by their hash - the
+    // first ticket opens the market, so there is no create call to look for.
+    //
+    // `marketOf(key)` answers the market's books: terms, state, outcomes, winner, backedOutcomes,
+    // minOutcomes, feeBps, bettors, minBettors, closesAt, claimableAt, pool, left, backingLeft.
+    // `state` counts None, Open, Settled, Refunded, Cancelled, Expired. `positionOf(ticket)` is
+    // (market, bettor, outcome, amount, claimed).
+    //
+    // `MAX_OUTCOMES()` is a uint8 here and a uint256 on the prediction market, which keeps
+    // the entry, and a uint8 decodes the same through the wider type.
+    ['EXPIRY()', 'view', 'uint256'],
+    ['MAX_DISPUTE_WINDOW()', 'view', 'uint256'],
+    ['MAX_MARKET_LIFE()', 'view', 'uint256'],
+    ['MAX_TICKET_LIFE()', 'view', 'uint256'],
+    ['backingOf(bytes32,uint8)', 'view', 'uint256', 'bytes32 key, uint8 outcome'],
+    ['claim(bytes32[])', 'nonpayable', '', 'bytes32[] tickets'],
+    ['disputeWindow()', 'view', 'uint64'],
+    ['expire(bytes32)', 'nonpayable', '', 'bytes32 key'],
+    ['marketOf(bytes32)', 'view', '(bytes32,uint8,uint8,uint8,uint8,uint8,uint16,uint32,uint32,uint64,uint64,uint256,uint256,uint256)', 'bytes32 key'],
+    ['operator()', 'view', 'address'],
+    ['overturn(bytes32)', 'nonpayable', '', 'bytes32 key'],
+    ['owed()', 'view', 'uint256'],
+    ['payoutOf(bytes32)', 'view', 'uint256', 'bytes32 ticket'],
+    ['place((bytes32,bytes32,uint8,uint64,uint16,uint256,uint256,uint256,uint32,uint8),(bytes32,bytes32,bytes32,address,uint8,uint256,uint64),bytes)', 'payable', '', '(bytes32 market, bytes32 game, uint8 outcomes, uint64 closesAt, uint16 feeBps, uint256 maxStake, uint256 maxPerBettor, uint256 maxPool, uint32 minBettors, uint8 minOutcomes) terms, (bytes32 id, bytes32 market, bytes32 terms, address bettor, uint8 outcome, uint256 amount, uint64 deadline) ticket, bytes signature'],
+    ['positionOf(bytes32)', 'view', 'bytes32,address,uint8,uint256,bool', 'bytes32 ticket'],
+    ['setDisputeWindow(uint64)', 'nonpayable', '', 'uint64 newWindow'],
+    ['setOperator(address)', 'nonpayable', '', 'address newOperator'],
+    ['settle(bytes32,uint8)', 'nonpayable', '', 'bytes32 key, uint8 outcome'],
+    ['stakedOf(bytes32,address)', 'view', 'uint256', 'bytes32 key, address bettor'],
+    ['termsHash((bytes32,bytes32,uint8,uint64,uint16,uint256,uint256,uint256,uint32,uint8))', 'pure', 'bytes32', '(bytes32 market, bytes32 game, uint8 outcomes, uint64 closesAt, uint16 feeBps, uint256 maxStake, uint256 maxPerBettor, uint256 maxPool, uint32 minBettors, uint8 minOutcomes) terms'],
+    ['ticketDigest((bytes32,bytes32,bytes32,address,uint8,uint256,uint64))', 'view', 'bytes32', '(bytes32 id, bytes32 market, bytes32 terms, address bettor, uint8 outcome, uint256 amount, uint64 deadline) ticket'],
+
     // --- Arcade shop ----------------------------------------------------------------------------
     // Sells looks for native NURA against a `Quote` the Arcade server signs (EIP-712) - order,
     // buyer, item, price, referrer, deadline - so `buy` carries the quote and its signature, and
@@ -1126,19 +1161,27 @@ const EVENTS: readonly string[] = [
     'DefaultAdminDelayChangeScheduled(uint48,uint48)',
     'DefaultAdminTransferCanceled()',
     'DefaultAdminTransferScheduled(address,uint48)',
-    // Arcade - achievements, the shop, tips and the vault. `Deposited` and `Refunded` here are
-    // shorter than the collateral vault's and the shop's own, and so are different topics.
+    // Arcade - achievements, the markets, the shop, tips and the vault. A name that comes back
+    // here, or is another contract's above, takes different arguments, so it is a different topic.
     'AchievementDefined(uint256,string,bool)',
     'Bought(bytes32,address,bytes32,uint256,address,uint256)',
     'Cancelled(address,bytes32)',
+    'Cancelled(bytes32)',
     'Claimed(address,uint256)',
+    'Claimed(bytes32,address,uint256)',
     'Deposited(address,uint256)',
+    'DisputeWindowChanged(uint64,uint64)',
+    'Expired(bytes32)',
     'FeeChanged(uint16,uint16)',
     'FeesWithdrawn(address,uint256)',
     'GameFeeChanged(bytes32,string,uint16,uint16)',
+    'MarketOpened(bytes32,bytes32,bytes32,uint8,uint64,uint16)',
     'MaxStakeChanged(uint256,uint256)',
     'Opened(bytes32,string,uint256,uint16,address[],bytes32[])',
+    'OperatorChanged(address,address)',
+    'Overturned(bytes32)',
     'Paid(bytes32,address,uint256)',
+    'Placed(bytes32,bytes32,address,uint8,uint256)',
     'Reclaimed(bytes32,address)',
     'RefereeChanged(address,address)',
     'ReferralBpsChanged(uint16,uint16)',
@@ -1147,9 +1190,11 @@ const EVENTS: readonly string[] = [
     'ReferrerSet(address,address)',
     'Refunded(bytes32)',
     'Refunded(bytes32,address,uint256,uint256)',
+    'Refunded(bytes32,uint8)',
     'Returned(bytes32,address,uint256)',
     'SellerChanged(address,address)',
     'Settled(bytes32,uint256,uint256,uint256,bytes32[])',
+    'Settled(bytes32,uint8,uint256,uint256,uint64)',
     'Staked(bytes32,address,uint256)',
     'Tipped(address,bytes32,address,uint256)',
     // The Uniswap V3 pool, and deliberately not the V2 pair's: `Mint`, `Burn`, `Swap` and

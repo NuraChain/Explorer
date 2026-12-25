@@ -399,7 +399,52 @@ describe('describeCall: calldata read back through the table', () =>
 
 describe('naming the Arcade markets', () =>
 {
+    // The part of ArcadeMarkets no other contract answers. The rest of its dispatcher is
+    // AccessControl, Pausable and what it shares with the vault, all named elsewhere.
+    const TERMS = '(bytes32,bytes32,uint8,uint64,uint16,uint256,uint256,uint256,uint32,uint8)';
+    const TICKET = '(bytes32,bytes32,bytes32,address,uint8,uint256,uint64)';
+    const MARKETS = [
+        'EXPIRY()', 'MAX_DISPUTE_WINDOW()', 'MAX_MARKET_LIFE()', 'MAX_TICKET_LIFE()',
+        'backingOf(bytes32,uint8)', 'claim(bytes32[])', 'disputeWindow()', 'expire(bytes32)',
+        'marketOf(bytes32)', 'operator()', 'overturn(bytes32)', 'owed()', 'payoutOf(bytes32)',
+        `place(${ TERMS },${ TICKET },bytes)`, 'positionOf(bytes32)', 'setDisputeWindow(uint64)',
+        'setOperator(address)', 'settle(bytes32,uint8)', 'stakedOf(bytes32,address)',
+        `termsHash(${ TERMS })`, `ticketDigest(${ TICKET })`
+    ];
+    const LOGS = [
+        'Cancelled(bytes32)', 'Claimed(bytes32,address,uint256)', 'DisputeWindowChanged(uint64,uint64)',
+        'Expired(bytes32)', 'MarketOpened(bytes32,bytes32,bytes32,uint8,uint64,uint16)',
+        'OperatorChanged(address,address)', 'Overturned(bytes32)',
+        'Placed(bytes32,bytes32,address,uint8,uint256)', 'Refunded(bytes32,uint8)',
+        'Settled(bytes32,uint8,uint256,uint256,uint64)'
+    ];
     const id = (digit: string): string => `0x${ digit.repeat(64) }`;
+
+    it('names every function and event of its own', () =>
+    {
+        const described = describeFunctions(analyze(dispatcher(MARKETS)).selectors);
+        expect(described).toHaveLength(MARKETS.length);
+        expect(described.filter((entry) => !entry.known).map((entry) => entry.selector)).toEqual([]);
+        expect(describeEvents(LOGS.map((signature) => toEventSelector(signature))).map((event) => event.signature))
+            .toEqual([...LOGS].sort((left, right) => left.localeCompare(right)));
+    });
+
+    it('reads a bet back with the terms and the ticket spelled out, and lets it carry its stake', () =>
+    {
+        const signature = `place(${ TERMS },${ TICKET },bytes)`;
+        const data = calldata(signature, [
+            `["${ id('a') }", "${ id('b') }", "2", "1000", "250", "50", "100", "900", "2", "2"]`,
+            `["${ id('c') }", "${ id('a') }", "${ id('d') }", "${ RECIPIENT }", "1", "50", "990"]`,
+            '0x1234'
+        ]);
+        const [terms, ticket, signed] = describeCall(data).args;
+        expect([terms!.name, ticket!.name, signed!.name]).toEqual(['terms', 'ticket', 'signature']);
+        expect(terms!.fields.map((field) => field.name)).toEqual([
+            'market', 'game', 'outcomes', 'closesAt', 'feeBps', 'maxStake', 'maxPerBettor', 'maxPool', 'minBettors', 'minOutcomes'
+        ]);
+        expect(ticket!.fields.map(({ name, value }) => [name, value]).slice(4)).toEqual([['outcome', '1'], ['amount', '50'], ['deadline', '990']]);
+        expect(FUNCTION_BY_SELECTOR.get(selectorOf(signature))!.mutability).toBe('payable');
+    });
 
     it('does not call the argument of cancel a nonce, when a market cancels by its key', () =>
     {
